@@ -1,12 +1,12 @@
-# DM Cleanup for Slack
+# DM Cleanup for Slack: bulk delete your Slack messages
 
-Delete your own messages from a Slack direct message: the whole history, your thread replies, and files you shared there, or only the ones you pick.
+Bulk delete your own messages from a Slack direct message (DM): the whole history, your thread replies, and files you shared there, or only the ones you pick. Free and open source.
 
 It's a single web page. Nothing to install, no server, no sign-up. Your Slack token stays in your browser tab and is sent only to Slack.
 
 ## Two ways to use it
 
-- **Online:** open the website link in the **About** box at the top right of this page. Nothing to download.
+- **Online:** open **[dkdineshkumar007.github.io/slack-dm-cleanup](https://dkdineshkumar007.github.io/slack-dm-cleanup/)**. Nothing to download.
 - **On your computer:** click the green **Code** button, then **Download ZIP**. Unzip it and double-click `index.html` to open it in your browser. That one file is the whole tool, so you can also open [`index.html`](index.html) here and click the download button to save just that file.
 
 Both work the same way. The downloaded copy keeps working even if this page goes away.
@@ -62,6 +62,23 @@ After you connect, the page checks the token and shows each permission as **Yes*
 - **Files** are deleted only if you uploaded them and they aren't shared anywhere else.
 - **Group DMs and channels** aren't supported yet. You can type any conversation ID you're in, but the tool is built and tested for one-to-one DMs.
 
+## Common questions
+
+**How do I delete all my messages in a Slack DM?**
+Slack itself only lets you delete messages one at a time. Open this tool, connect it with your own Slack app's token, pick the person, and leave everything ticked. It deletes them all, thread replies included.
+
+**Can I bulk delete Slack messages without being an admin?**
+Yes, for your own messages, as long as your workspace lets members delete what they sent (most do).
+
+**Can it delete the other person's messages?**
+No. Slack only lets you delete your own.
+
+**Does it work on the free Slack plan?**
+Yes, for the messages you can still see there, roughly the last 90 days.
+
+**Does anyone else see my messages or token?**
+No. There's no server: the page runs in your browser and talks only to Slack.
+
 ## If something goes wrong
 
 | You see | What to do |
@@ -88,6 +105,8 @@ After you connect, the page checks the token and shows each permission as **Yes*
 index.html                 the whole tool: page, styles, and two scripts
                            (#core talks to Slack and has no page code, so it can be tested on its own)
 slack-app-manifest.json    the Slack app settings the page links to
+social-preview.png         the picture shown when the link is shared
+sitemap.xml                tells search engines where the page is
 test/run-tests.mjs         tests the Slack logic against a fake Slack
 ```
 

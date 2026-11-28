@@ -6,8 +6,24 @@
 <!-- The page may talk to slack.com and nothing else. No outside scripts, fonts or trackers. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://slack.com; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="Delete your own messages from a Slack direct message. Runs entirely in your browser.">
-<title>DM Cleanup for Slack</title>
+<title>Bulk delete your Slack messages · DM Cleanup for Slack</title>
+<meta name="description" content="Free, open-source tool to bulk delete your own Slack messages, thread replies and files from a DM. Runs in your browser; your token goes only to Slack.">
+<link rel="canonical" href="https://dkdineshkumar007.github.io/slack-dm-cleanup/">
+<!-- How the page looks when someone shares the link (Slack, LinkedIn, X, WhatsApp). Crawlers read these; the page itself loads no images. -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DM Cleanup for Slack">
+<meta property="og:title" content="Bulk delete your Slack messages">
+<meta property="og:description" content="Delete your own messages, thread replies and files from a Slack DM. Free, open source, runs in your browser.">
+<meta property="og:url" content="https://dkdineshkumar007.github.io/slack-dm-cleanup/">
+<meta property="og:image" content="https://dkdineshkumar007.github.io/slack-dm-cleanup/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="DM Cleanup for Slack: bulk delete your Slack messages">
+<meta name="twitter:card" content="summary_large_image">
+<!-- Tells search engines this page is a free web app (data only; browsers never run it). -->
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"WebApplication","name":"DM Cleanup for Slack","url":"https://dkdineshkumar007.github.io/slack-dm-cleanup/","description":"Bulk delete your own Slack messages, thread replies and files from a direct message. Runs in your browser; your token goes only to Slack.","applicationCategory":"UtilitiesApplication","operatingSystem":"Any (web browser)","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","sameAs":"https://github.com/dkdineshkumar007/slack-dm-cleanup"}
+</script>
 <style>
   /* Layout: a dark top bar with the 4-step progress, then one full-width screen at a time. Light only. */
   :root {
@@ -417,8 +433,8 @@
   <div class="wrap connect-layout">
     <section class="hero">
       <p class="eyebrow">Step 1 of 4 · Connect</p>
-      <h1 tabindex="-1">Clear out a Slack DM without handing over your account.</h1>
-      <p class="lead">Delete your own messages, thread replies and files from one direct message. Everything runs in this tab, and your token only ever goes to Slack.</p>
+      <h1 tabindex="-1">Delete your Slack DM messages without handing over your account.</h1>
+      <p class="lead">Bulk delete your own messages, thread replies and files from one direct message. Everything runs in this tab, and your token only ever goes to Slack.</p>
       <ul class="features">
         <li><span class="feature-tile"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></span><div><b>Nothing is saved</b><p>Your token lives in this tab's memory and is gone when you close it.</p></div></li>
         <li><span class="feature-tile"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg></span><div><b>Talks only to slack.com</b><p>A strict security policy blocks every other connection. No scripts, fonts or trackers from anywhere else.</p></div></li>
