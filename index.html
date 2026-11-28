@@ -1,0 +1,1785 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page may talk to slack.com and nothing else. No outside scripts, fonts or trackers. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://slack.com; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Delete your own messages from a Slack direct message. Runs entirely in your browser.">
+<title>DM Cleanup for Slack</title>
+<style>
+  /* Layout: a dark top bar with the 4-step progress, then one full-width screen at a time. Light only. */
+  :root {
+    --bar: #3F0E40; --bar-line: #350D36; --eyebrow: #611F69;
+    --bg: #F8F8F8; --card: #FFFFFF; --alt: #FAFAFA; --sunk: #F1F1F1; --hover: #F4F4F4;
+    --ink: #1D1C1D; --ink-2: #454245; --muted: #616061; --faint: #696869;
+    --line: #DDDDDD; --line-soft: #EBEAEB; --field: #BBBABB;
+    --accent: #007A5A; --accent-ink: #FFFFFF;
+    --link: #1264A3; --link-hover: #0B4C8C;
+    --danger: #E01E5A; --danger-soft: #FCE8EF; --danger-off: #F6CAD8; --danger-off-ink: #8A1238;
+    --ok-soft: #E3F3EE; --ok-ink: #00553F; --ok-line: #B6E0C6;
+    --warn-bg: #FEF6E1; --warn-line: #ECB22E; --warn-ink: #5C3A00; --warn-title: #3D2700; --warn-icon: #9A5B00; --warn-chip: #FEF3D7; --warn-chip-ink: #7A4300;
+    --shadow-card: 0 1px 2px rgba(29, 28, 29, .05), 0 16px 40px rgba(29, 28, 29, .07);
+    --shadow-pop: 0 24px 64px rgba(0, 0, 0, .28);
+    --font: Lato, "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { margin: 0; color: var(--ink); text-wrap: balance; }
+  p { margin: 0; }
+  a { color: var(--link); text-underline-offset: 3px; }
+  a:hover { color: var(--link-hover); }
+  :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+  h1:focus { outline: none; }
+  [hidden] { display: none !important; }
+  code, pre, .mono { font-family: var(--mono); }
+  .ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .muted { color: var(--muted); }
+  .small { font-size: 13px; color: var(--muted); }
+  .grow { flex: 1; min-width: 0; }
+  .row { display: flex; align-items: center; gap: 12px 16px; flex-wrap: wrap; }
+
+  /* Top bar */
+  .topbar { background: var(--bar); border-bottom: 1px solid var(--bar-line); }
+  .topbar-in { max-width: 1200px; margin: 0 auto; padding: 14px max(24px, env(safe-area-inset-right, 0px)) 14px max(24px, env(safe-area-inset-left, 0px)); display: flex; align-items: center; gap: 16px 32px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark { width: 32px; height: 32px; border-radius: 9px; background: #FFFFFF; display: grid; place-items: center; }
+  .brand-mark .ic { width: 18px; height: 18px; color: var(--bar); }
+  .brand-name { font-weight: 700; font-size: 17px; color: #FFFFFF; letter-spacing: -0.01em; }
+  .brand-for { font-size: 13px; color: rgba(255, 255, 255, .72); }
+  .progress { flex: 1 1 380px; min-width: 0; }
+  .progress ol { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 10px; }
+  .progress .st { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: rgba(255, 255, 255, .7); white-space: nowrap; }
+  .progress .dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .4); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .progress .dot .ic { display: none; width: 13px; height: 13px; stroke-width: 3; }
+  .progress .st.current { color: #FFFFFF; }
+  .progress .st.current .dot { border-color: #FFFFFF; color: #FFFFFF; }
+  .progress .st.done { color: #FFFFFF; }
+  .progress .st.done .dot { border: 0; background: var(--accent); color: #FFFFFF; }
+  .progress .st.done .dot span { display: none; }
+  .progress .st.done .dot .ic { display: block; }
+  .progress .link-bar { flex: 1 1 16px; min-width: 12px; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
+  .progress .link-bar.done { background: var(--accent); opacity: .5; }
+  .top-actions { display: flex; align-items: center; gap: 10px; }
+  .pill-dark { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #FFFFFF; background: rgba(255, 255, 255, .12); border-radius: 999px; padding: 5px 11px; white-space: nowrap; }
+  .pill-dark .ic { width: 14px; height: 14px; stroke-width: 2.2; }
+  .btn-dark { font: inherit; font-size: 13.5px; font-weight: 700; color: #FFFFFF; background: rgba(255, 255, 255, .1); border: 0; border-radius: 6px; height: 36px; padding: 0 12px; cursor: pointer; }
+  .btn-dark:hover { background: rgba(255, 255, 255, .18); }
+  .btn-dark:focus-visible { outline-color: #FFFFFF; }
+
+  /* Page frame */
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 44px max(24px, env(safe-area-inset-right, 0px)) 40px max(24px, env(safe-area-inset-left, 0px)); }
+  .wrap.narrow { max-width: 720px; padding-top: 56px; }
+  .wrap.mid { max-width: 1000px; padding-top: 56px; }
+  .stack { display: flex; flex-direction: column; gap: 24px; }
+  .eyebrow { font-size: 12.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--eyebrow); }
+  .page-head { display: flex; flex-direction: column; gap: 8px; }
+  .page-head h1 { font-size: 36px; line-height: 1.1; letter-spacing: -0.012em; font-weight: 900; }
+  .lead { font-size: 16px; color: var(--ink-2); max-width: 60ch; }
+  .two-col { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+  .two-col > .main { flex: 999 1 600px; min-width: 0; }
+  .side { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+  .card.raised { box-shadow: var(--shadow-card); }
+  .pad { padding: 18px; }
+  .cap { font-size: 12.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .page-foot { max-width: 1200px; margin: 0 auto; padding: 20px max(24px, env(safe-area-inset-right, 0px)) 32px max(24px, env(safe-area-inset-left, 0px)); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; font-size: 13px; color: var(--muted); }
+
+  /* Buttons, links, fields */
+  .btn { font: inherit; font-size: 14px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 6px; border: 1px solid var(--field); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; white-space: nowrap; transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
+  .btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 1px 2px rgba(29, 28, 29, .15); }
+  .btn.primary:hover:not(:disabled) { background: #006A4E; color: var(--accent-ink); }
+  .btn.danger { background: var(--danger); border-color: var(--danger); color: #FFFFFF; }
+  .btn.danger:hover:not(:disabled) { background: #C9184F; color: #FFFFFF; }
+  .btn.danger:disabled { background: var(--danger-off); border-color: var(--danger-off); color: var(--danger-off-ink); opacity: 1; }
+  .btn.ghost { border-color: transparent; background: transparent; }
+  .btn.ghost:hover:not(:disabled) { background: var(--sunk); }
+  .btn.block { width: 100%; }
+  .btn.lg { height: 50px; font-size: 15px; }
+  .btn.sm { height: 34px; padding: 0 12px; font-size: 13px; }
+  .btn.icon { width: 48px; height: 48px; padding: 0; flex: none; }
+  .btn:disabled { cursor: not-allowed; opacity: .6; }
+  .btn.primary:disabled { background: var(--line); border-color: var(--line); color: var(--faint); box-shadow: none; opacity: 1; }
+  .link { font: inherit; font-size: 13.5px; font-weight: 700; color: var(--link); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-align: left; }
+  .link:hover { color: var(--link-hover); }
+  .link-strong { font: inherit; font-size: 14.5px; font-weight: 700; color: var(--link); background: none; border: 0; padding: 0 4px; height: 44px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+  .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  label { font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .hint { font-size: 13px; color: var(--muted); }
+  input[type="text"], input[type="password"], input[type="search"], input[type="date"], input:not([type]) {
+    font: inherit; font-size: 15px; color: var(--ink); background: var(--card); border: 1px solid var(--field); border-radius: 6px; height: 48px; padding: 0 14px; width: 100%; min-width: 0;
+  }
+  input:focus { outline: none; border-color: var(--link); box-shadow: 0 0 0 3px rgba(18, 100, 163, .18); }
+  input::placeholder { color: var(--faint); }
+  input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; flex: none; }
+  .input-row { display: flex; gap: 8px; }
+  .input-row input { font-family: var(--mono); font-size: 14px; }
+  .search { position: relative; min-width: 0; }
+  .search .ic { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--faint); width: 18px; height: 18px; pointer-events: none; }
+  .search input { padding-left: 42px; }
+  .status { font-size: 14px; color: var(--muted); }
+  .status:empty { display: none; }
+  .status[data-kind="error"] { color: #B0123F; }
+  .status[data-kind="ok"] { color: var(--ok-ink); }
+  .status.inline { font-size: 13px; }
+  .pill-muted { font-size: 12px; font-weight: 700; color: var(--muted); background: var(--sunk); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+  .pill-ok { font-size: 12px; font-weight: 700; color: var(--ok-ink); background: var(--ok-soft); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+
+  /* Callouts */
+  .callout { display: flex; gap: 10px; padding: 12px 14px; border-radius: 12px; font-size: 13.5px; border: 1px solid; }
+  .callout .ic { width: 18px; height: 18px; margin-top: 1px; }
+  .callout b { display: block; }
+  .callout .link { font-size: 13px; }
+  .callout.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-ink); }
+  .callout.warn .ic { color: var(--warn-icon); }
+  .callout.warn b { color: var(--warn-title); }
+  .callout.warn .link { color: var(--warn-chip-ink); }
+  .callout.danger { background: var(--danger-soft); border-color: #F3B1C6; color: #5A0A24; }
+  .callout.danger .ic { color: var(--danger); }
+  .callout.danger b { color: #3D0618; }
+  .callout > div { display: flex; flex-direction: column; gap: 4px; }
+
+  /* Avatars */
+  .avatar { --h: 248; width: 38px; height: 38px; flex: none; border-radius: 6px; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: hsl(var(--h) 60% 92%); color: hsl(var(--h) 45% 28%); }
+  .avatar.lg { width: 40px; height: 40px; font-size: 14px; }
+  .avatar.xl { width: 52px; height: 52px; border-radius: 14px; font-size: 17px; }
+
+  /* Step 1: connect */
+  .connect-layout { display: flex; flex-wrap: wrap; gap: 56px; align-items: flex-start; padding-top: 64px; }
+  .hero { flex: 1 1 400px; min-width: 0; display: flex; flex-direction: column; gap: 28px; padding-top: 8px; }
+  .hero h1 { font-size: 48px; line-height: 1.04; letter-spacing: -0.015em; font-weight: 900; }
+  .hero .lead { font-size: 17px; max-width: 44ch; }
+  .features { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 18px; }
+  .features li { display: flex; gap: 14px; align-items: flex-start; }
+  .feature-tile { width: 38px; height: 38px; flex: none; border-radius: 6px; background: var(--card); border: 1px solid var(--line); display: grid; place-items: center; color: var(--accent); }
+  .feature-tile .ic { width: 18px; height: 18px; }
+  .features b { display: block; font-weight: 700; }
+  .features p { font-size: 14px; color: var(--muted); }
+  .connect-card { flex: 1 1 520px; overflow: hidden; }
+  .cc-part { padding: 28px 30px; display: flex; flex-direction: column; gap: 16px; border-bottom: 1px solid var(--line-soft); }
+  .cc-part.alt { background: var(--alt); border-bottom: 0; gap: 18px; padding-bottom: 30px; }
+  .cc-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .cc-title { display: flex; align-items: center; gap: 12px; }
+  .cc-title h2 { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+  .num-tile { width: 28px; height: 28px; border-radius: 8px; background: var(--sunk); color: var(--ink); display: grid; place-items: center; font-size: 13px; font-weight: 700; flex: none; }
+  .num-tile.accent { background: var(--accent); color: var(--accent-ink); }
+  .abc { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+  .abc li { display: flex; gap: 10px; align-items: baseline; }
+  .abc .mono { font-size: 12px; color: var(--faint); }
+  .abc code, .hint code { font-size: 13px; background: var(--sunk); border-radius: 5px; padding: 1px 6px; color: var(--ink); }
+  .perm-help { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line-soft); padding-top: 16px; }
+  .scopes { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .scopes li { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; padding: 8px 12px; font-size: 13px; border-top: 1px solid var(--line-soft); align-items: baseline; }
+  .scopes li:first-child { border-top: 0; }
+  .scopes code { font-size: 12.5px; font-weight: 700; }
+  .scopes span { color: var(--muted); }
+  .disclosure summary { cursor: pointer; font-size: 13.5px; font-weight: 700; color: var(--ink); }
+  .disclosure > :not(summary) { margin-top: 10px; }
+  pre { background: var(--sunk); border-radius: 8px; padding: 12px; overflow: auto; max-height: 200px; margin: 0; font-size: 12.5px; }
+  .scope-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .scope-chips span { font-family: var(--mono); font-size: 12px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
+
+  /* Step 2: choose */
+  .list-card { display: flex; flex-direction: column; overflow: hidden; }
+  .list-search { padding: 16px; border-bottom: 1px solid var(--line-soft); }
+  .people { display: flex; flex-direction: column; max-height: 420px; overflow-y: auto; }
+  .person { font: inherit; text-align: left; border: 0; border-top: 1px solid var(--line-soft); background: var(--card); display: flex; align-items: center; gap: 14px; padding: 12px 18px; min-height: 60px; cursor: pointer; width: 100%; color: var(--ink); }
+  .person:first-child { border-top: 0; }
+  .person:hover { background: var(--hover); }
+  .person:focus-visible { outline-offset: -2px; }
+  .person-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .person-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .person-note { font-size: 13px; color: var(--muted); }
+  .ring { width: 24px; height: 24px; flex: none; border-radius: 50%; border: 2px solid var(--field); display: grid; place-items: center; color: #FFFFFF; }
+  .ring .ic { width: 13px; height: 13px; stroke-width: 3; opacity: 0; }
+  .person[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 8%, #FFFFFF); }
+  .person[aria-selected="true"] .ring { border-color: var(--accent); background: var(--accent); }
+  .person[aria-selected="true"] .ring .ic { opacity: 1; }
+  .list-empty { padding: 36px 16px; text-align: center; color: var(--muted); font-size: 14px; }
+  .id-row { padding: 16px 18px; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 6px; }
+  .busy { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-top: 1px solid var(--line-soft); background: color-mix(in srgb, var(--accent) 6%, #FFFFFF); font-size: 14px; }
+  .busy .status { display: inline; }
+  .spinner { width: 18px; height: 18px; flex: none; border-radius: 50%; border: 2.5px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .status.pad { padding: 12px 18px; border-top: 1px solid var(--line-soft); }
+  .card-foot { border-top: 1px solid var(--line); padding: 14px 18px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--alt); }
+  .acct { display: flex; align-items: center; gap: 12px; }
+  .acct div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .acct b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct span.small { font-size: 13px; }
+  .account-card { display: flex; flex-direction: column; gap: 14px; }
+  .perms-card { overflow: hidden; }
+  .perms-card .cap { padding: 14px 18px 10px; }
+  .perm-list { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+  .perm-list li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 9px 18px; border-top: 1px solid var(--line-soft); }
+  .perm-list code { font-size: 12.5px; }
+  .perm-list .yes { font-size: 12px; font-weight: 700; color: var(--ok-ink); }
+  .perm-list .no { font-size: 12px; font-weight: 700; color: #B0123F; }
+  .perm-list .later { font-size: 12px; color: var(--muted); }
+
+  /* Step 3: review */
+  .review-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
+  .rh-left { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  .rh-left h1 { font-size: 34px; line-height: 1.1; letter-spacing: -0.012em; font-weight: 900; }
+  .stat-strip { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .stat-strip > div { padding: 14px 18px; display: flex; flex-direction: column-reverse; gap: 2px; border-right: 1px solid var(--line-soft); min-width: 0; }
+  .stat-strip > div:last-child { border-right: 0; }
+  .stat-strip dt { font-size: 12.5px; color: var(--muted); }
+  .stat-strip dd { margin: 0; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .stat-strip dd.text { font-size: 15px; padding: 5px 0 3px; }
+  .msgs-card { display: flex; flex-direction: column; overflow: hidden; }
+  .toolbar { padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border-bottom: 1px solid var(--line-soft); }
+  .toolbar .search { flex: 1 1 240px; }
+  .toolbar input[type="search"] { height: 44px; font-size: 14px; padding-left: 36px; }
+  .toolbar .search .ic { left: 12px; width: 16px; height: 16px; }
+  .toolbar .btn { font-weight: 500; }
+  .seg { display: inline-flex; background: var(--sunk); border-radius: 6px; padding: 3px; height: 44px; }
+  .seg button { font: inherit; border: 0; border-radius: 5px; padding: 0 12px; font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; background: transparent; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(22, 22, 26, .12); }
+  .date-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); background: var(--alt); }
+  .date-row label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+  .date-row input { height: 40px; font-size: 14px; }
+  .select-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 18px; background: var(--bg); border-bottom: 1px solid var(--line-soft); font-size: 13.5px; }
+  .check-all { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 32px; }
+  .count { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .msg-scroll { max-height: 560px; overflow-y: auto; }
+  .day { padding: 14px 18px 6px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .msg-row { display: grid; grid-template-columns: 22px 62px minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px 18px 10px 15px; border-left: 3px solid transparent; cursor: pointer; font-weight: 400; font-size: 15px; }
+  .msg-row:hover { background: var(--hover); }
+  .msg-row.flagged { border-left-color: var(--warn-line); }
+  .msg-row input { margin-top: 3px; }
+  .msg-time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 2px; }
+  .msg-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .msg-text { word-break: break-word; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .msg-text.empty { color: var(--faint); font-style: italic; }
+  .msg-row.off .msg-time, .msg-row.off .msg-body { opacity: .45; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 700; color: var(--ink); background: var(--sunk); border-radius: 6px; padding: 2px 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip .ic { width: 12px; height: 12px; stroke-width: 2.2; }
+  .chip.warn { color: var(--warn-chip-ink); background: var(--warn-chip); }
+  .list-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-top: 1px solid var(--line-soft); font-size: 13px; color: var(--muted); }
+  .summary { display: flex; flex-direction: column; gap: 18px; padding: 22px; }
+  .big { margin-top: 4px; display: flex; align-items: baseline; gap: 8px; }
+  .big span:first-child { font-size: 52px; font-weight: 700; letter-spacing: -0.015em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .big span:last-child { font-size: 14px; color: var(--muted); }
+  .breakdown { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: 14px; }
+  .breakdown li { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+  .breakdown b { font-variant-numeric: tabular-nums; }
+  .opt { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font-weight: 400; }
+  .opt input { margin-top: 2px; }
+  .opt > span { display: flex; flex-direction: column; }
+  .opt b { font-size: 14px; }
+  .center { text-align: center; }
+
+  /* Confirm dialog */
+  .overlay { position: fixed; inset: 0; background: rgba(29, 28, 29, .48); display: flex; align-items: flex-start; justify-content: center; padding: 72px 16px; z-index: 30; overflow-y: auto; }
+  .dialog { width: 100%; max-width: 520px; background: var(--card); border-radius: 20px; box-shadow: var(--shadow-pop); padding: 30px; display: flex; flex-direction: column; gap: 22px; }
+  .dlg-head { display: flex; gap: 16px; align-items: flex-start; }
+  .danger-tile { width: 48px; height: 48px; flex: none; border-radius: 13px; background: var(--danger-soft); color: var(--danger); display: grid; place-items: center; }
+  .danger-tile .ic { width: 24px; height: 24px; }
+  .dlg-head h2 { font-size: 24px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 700; }
+  .facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14.5px; }
+  .facts li { display: flex; gap: 10px; align-items: flex-start; }
+  .facts .ic { width: 18px; height: 18px; margin-top: 2px; color: var(--muted); }
+  .facts li:first-child .ic { color: var(--danger); }
+  .confirm-box { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--bg); border: 1px solid var(--line-soft); border-radius: 14px; }
+  .confirm-box .mono { color: var(--danger); }
+  .confirm-box input { font-family: var(--mono); font-size: 16px; letter-spacing: .12em; }
+  .confirm-box input.ready { border-color: var(--danger); }
+  .dlg-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+
+  /* Step 4: deleting */
+  .run { padding: 28px; display: flex; flex-direction: column; gap: 20px; }
+  .run-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .pct { font-size: 64px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .bar { height: 12px; border-radius: 999px; background: var(--sunk); overflow: hidden; }
+  .bar span { display: block; width: 0; height: 100%; border-radius: 999px; background: var(--accent); }
+  .run-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .run-stats div { background: var(--bg); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; }
+  .run-stats b { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .run-stats span { font-size: 13px; color: var(--muted); }
+  .activity { border-top: 1px solid var(--line-soft); padding-top: 16px; display: flex; flex-direction: column; gap: 2px; }
+  .activity .cap { margin-bottom: 6px; font-size: 12px; }
+  .act { display: flex; align-items: center; gap: 12px; padding: 7px 0; font-size: 14px; }
+  .act .ic { width: 16px; height: 16px; }
+  .act b { flex: none; font-weight: 700; }
+  .act span.t { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .act.deleted .ic { color: var(--accent); stroke-width: 2.6; }
+  .act.paused .ic { color: var(--warn-icon); }
+  .act.failed .ic { color: var(--danger); }
+
+  /* Done */
+  .done-head { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+  .done-icon { width: 64px; height: 64px; flex: none; border-radius: 50%; background: var(--ok-soft); color: var(--accent); display: grid; place-items: center; }
+  .done-icon .ic { width: 30px; height: 30px; stroke-width: 2.4; }
+  .done-icon.warn { background: var(--warn-bg); color: var(--warn-icon); }
+  .done-icon.error { background: var(--danger-soft); color: var(--danger); }
+  .done-head h1 { font-size: 40px; line-height: 1.05; letter-spacing: -0.015em; font-weight: 900; }
+  .finish { display: flex; flex-direction: column; gap: 14px; }
+  .finish-grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  .step-card { flex: 1 1 260px; padding: 22px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  .step-card.ok { border-color: var(--ok-line); }
+  .step-card h3 { font-size: 19px; font-weight: 700; }
+  .step-card p.muted { font-size: 14px; flex: 1; }
+  .step-num { font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--muted); }
+  .done-pill { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 6px; background: var(--ok-soft); color: var(--ok-ink); font-weight: 700; font-size: 14px; }
+  .done-pill .ic { stroke-width: 2.6; }
+  .done-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 20px; }
+
+  /* Help sheet */
+  .sheet-wrap { position: fixed; inset: 0; background: rgba(29, 28, 29, .48); display: flex; justify-content: flex-end; z-index: 40; }
+  .sheet { background: var(--card); width: min(520px, 100%); height: 100%; overflow-y: auto; box-shadow: var(--shadow-pop); }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: max(18px, env(safe-area-inset-top, 0px)) 24px 12px; position: sticky; top: 0; background: var(--card); border-bottom: 1px solid var(--line-soft); }
+  .sheet-head h2 { font-size: 19px; font-weight: 700; }
+  .sheet-body { padding: 16px 24px 32px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+  .sheet-body h3 { font-size: 15px; margin-top: 14px; }
+  .sheet-body ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+
+  @media (max-width: 720px) {
+    .step-label, .pill-dark { display: none; }
+    .wrap, .wrap.narrow, .wrap.mid { padding-top: 28px; }
+    .connect-layout { padding-top: 28px; gap: 32px; }
+    .hero h1 { font-size: 34px; }
+    .page-head h1, .rh-left h1 { font-size: 28px; }
+    .cc-part { padding: 22px 18px; }
+    .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat-strip > div:nth-child(2) { border-right: 0; }
+    .stat-strip > div:nth-child(-n+2) { border-bottom: 1px solid var(--line-soft); }
+    .msg-row { grid-template-columns: 22px minmax(0, 1fr); }
+    .msg-time { grid-column: 2; padding-top: 0; }
+    .msg-body { grid-column: 2; }
+    .pct { font-size: 48px; }
+    .dialog { padding: 22px; }
+    .scopes li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } .spinner { animation: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-logo" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5Z"/><path d="m10 8.5 4 4M14 8.5l-4 4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-approve" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.2 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z"/><path d="M12 9v5M12 17.5h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-thread" viewBox="0 0 24 24"><path d="M4 5h16v10H9l-5 4V5Z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7l-4-4Z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6L20 8"/><path d="M20 3v5h-5"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <span class="brand-mark"><svg class="ic" aria-hidden="true"><use href="#i-logo"/></svg></span>
+      <span class="brand-name">DM Cleanup</span><span class="brand-for">for Slack</span>
+    </div>
+    <nav class="progress" aria-label="Progress">
+      <ol id="progress-steps">
+        <li class="st"><span class="dot"><span>1</span><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="step-label">Connect</span></li>
+        <li class="link-bar" aria-hidden="true"></li>
+        <li class="st"><span class="dot"><span>2</span><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="step-label">Choose</span></li>
+        <li class="link-bar" aria-hidden="true"></li>
+        <li class="st"><span class="dot"><span>3</span><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="step-label">Review</span></li>
+        <li class="link-bar" aria-hidden="true"></li>
+        <li class="st"><span class="dot"><span>4</span><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span><span class="step-label">Delete</span></li>
+      </ol>
+    </nav>
+    <div class="top-actions">
+      <span class="pill-dark"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>Runs only in this tab</span>
+      <button type="button" class="btn-dark" id="open-about">How it works</button>
+    </div>
+  </div>
+</header>
+
+<noscript><p style="max-width:720px;margin:24px auto;padding:0 24px">This page needs JavaScript to talk to Slack. Turn it on for this page, or open it in another browser.</p></noscript>
+
+<!-- Step 1: connect -->
+<main class="view" id="view-connect">
+  <div class="wrap connect-layout">
+    <section class="hero">
+      <p class="eyebrow">Step 1 of 4 · Connect</p>
+      <h1 tabindex="-1">Clear out a Slack DM without handing over your account.</h1>
+      <p class="lead">Delete your own messages, thread replies and files from one direct message. Everything runs in this tab, and your token only ever goes to Slack.</p>
+      <ul class="features">
+        <li><span class="feature-tile"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg></span><div><b>Nothing is saved</b><p>Your token lives in this tab's memory and is gone when you close it.</p></div></li>
+        <li><span class="feature-tile"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg></span><div><b>Talks only to slack.com</b><p>A strict security policy blocks every other connection. No scripts, fonts or trackers from anywhere else.</p></div></li>
+        <li><span class="feature-tile"><svg class="ic" aria-hidden="true"><use href="#i-approve"/></svg></span><div><b>You approve every delete</b><p>See each message first. Nothing goes until you type DELETE.</p></div></li>
+      </ul>
+    </section>
+
+    <section class="card raised connect-card" aria-label="Connect your Slack">
+      <div class="cc-part">
+        <div class="cc-head">
+          <div class="cc-title"><span class="num-tile">1</span><h2>Create your private Slack app</h2></div>
+          <span class="pill-muted">Once · about 2 min</span>
+        </div>
+        <p class="small" style="font-size:14px">Slack only allows bulk deletes through an app you own. The settings are filled in for you, and the app stays private to you.</p>
+        <ol class="abc">
+          <li><span class="mono">a</span><span>Pick your workspace, then <b>Next</b> and <b>Create</b></span></li>
+          <li><span class="mono">b</span><span>Click <b>Install to Workspace</b>, then <b>Allow</b></span></li>
+          <li><span class="mono">c</span><span>Copy the <b>User OAuth Token</b>, starting <code>xoxp-</code></span></li>
+        </ol>
+        <div class="row">
+          <a class="btn" id="create-app-link" href="https://api.slack.com/apps?new_app=1" target="_blank" rel="noopener noreferrer">Open Slack, settings filled in <svg class="ic" aria-hidden="true"><use href="#i-external"/></svg></a>
+          <button type="button" class="link" id="toggle-perms" aria-expanded="false" aria-controls="perm-help">Already have an app? Check its permissions</button>
+        </div>
+        <div class="perm-help" id="perm-help" hidden>
+          <p class="small">Under <b>OAuth &amp; Permissions → User Token Scopes</b> (not Bot Token Scopes) it needs all six. If you add any, click <b>Reinstall</b>, then <b>Allow</b>, and copy the token again.</p>
+          <ul class="scopes" id="scope-rows"></ul>
+          <div class="row"><button type="button" class="btn sm" id="copy-scopes"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy the list</button><span class="status inline" id="copy-scopes-status" aria-live="polite"></span></div>
+          <details class="disclosure">
+            <summary>Settings didn't fill in?</summary>
+            <p class="small">Choose <b>From a manifest</b> (it may say <b>Paste a manifest</b>) and paste these settings.</p>
+            <pre id="manifest"></pre>
+            <div class="row"><button type="button" class="btn sm" id="copy-manifest"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy settings</button><span class="status inline" id="copy-status" aria-live="polite"></span></div>
+          </details>
+        </div>
+      </div>
+      <div class="cc-part alt">
+        <div class="cc-title"><span class="num-tile accent">2</span><h2>Paste your token</h2></div>
+        <div class="field">
+          <label for="token">User OAuth Token</label>
+          <div class="input-row">
+            <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="xoxp-…">
+            <button type="button" class="btn icon" id="toggle-token" aria-label="Show token" aria-pressed="false"><svg class="ic" aria-hidden="true" style="width:18px;height:18px"><use href="#i-eye"/></svg></button>
+          </div>
+          <p class="hint">Not the Bot token (<code>xoxb-</code>) or an App-level token (<code>xapp-</code>).</p>
+        </div>
+        <p class="status" id="connect-status" aria-live="polite"></p>
+        <button type="button" class="btn primary block lg" id="connect">Connect to Slack <svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+        <div class="field">
+          <p class="small" style="font-weight:700">Your app needs these 6 user permissions</p>
+          <div class="scope-chips" id="scope-chips"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<!-- Step 2: choose -->
+<main class="view" id="view-choose" hidden>
+  <div class="wrap stack">
+    <div class="page-head">
+      <p class="eyebrow">Step 2 of 4 · Choose</p>
+      <h1 tabindex="-1">Who is the conversation with?</h1>
+      <p class="lead">Pick one direct message. You'll see every message of yours there before anything is deleted.</p>
+    </div>
+    <div class="two-col">
+      <section class="card main list-card" aria-label="Direct messages">
+        <div class="list-search"><div class="search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="dm-filter" type="search" aria-label="Search people" placeholder="Search people" autocomplete="off"></div></div>
+        <div class="people" id="dm-list" role="listbox" aria-label="Direct messages"></div>
+        <div class="id-row" id="dm-id-row" hidden>
+          <label for="dm-id">Conversation ID</label>
+          <input id="dm-id" placeholder="D0123ABCDEF" autocomplete="off" spellcheck="false">
+          <p class="hint">In Slack, open the conversation and click the person's name at the top. The ID is at the bottom of the window that opens.</p>
+        </div>
+        <div class="busy" id="scan-progress" hidden><span class="spinner" aria-hidden="true"></span><span><b>Finding your messages…</b> <span class="status" id="scan-status" aria-live="polite"></span></span></div>
+        <p class="status pad" id="dm-status" aria-live="polite"></p>
+        <div class="card-foot">
+          <button type="button" class="link" id="toggle-id" aria-expanded="false" aria-controls="dm-id-row">Use a conversation ID instead</button>
+          <span class="grow"></span>
+          <button type="button" class="btn ghost" id="back-connect">Back</button>
+          <button type="button" class="btn primary" id="scan" disabled>Pick someone first</button>
+        </div>
+      </section>
+      <aside class="side">
+        <div class="card pad account-card">
+          <div class="acct" id="account"></div>
+          <button type="button" class="link" id="switch-token">Switch token or workspace</button>
+        </div>
+        <div class="card perms-card">
+          <p class="cap">App permissions</p>
+          <ul class="perm-list" id="perm-check" aria-label="Permission check"></ul>
+        </div>
+        <div class="callout danger" id="perm-warning" hidden></div>
+      </aside>
+    </div>
+  </div>
+</main>
+
+<!-- Step 3: review -->
+<main class="view" id="view-review" hidden>
+  <div class="wrap stack" style="padding-top:40px">
+    <div class="review-head">
+      <div class="rh-left">
+        <span class="avatar xl" id="review-avatar" aria-hidden="true"></span>
+        <div>
+          <p class="eyebrow">Step 3 of 4 · Review</p>
+          <h1 id="t-review" tabindex="-1">Your messages</h1>
+        </div>
+      </div>
+      <button type="button" class="link" id="change-convo" style="font-size:14px">Change conversation</button>
+    </div>
+    <dl class="stat-strip" id="stats"></dl>
+    <div class="two-col">
+      <section class="card main msgs-card" aria-label="Messages">
+        <div class="toolbar">
+          <div class="search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="f-text" type="search" aria-label="Search your messages" placeholder="Search words or file names" autocomplete="off"></div>
+          <button type="button" class="btn" id="date-btn" aria-expanded="false" aria-controls="date-row"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg><span id="date-label">All dates</span></button>
+          <div class="seg" role="group" aria-label="Show">
+            <button type="button" data-where="all" aria-pressed="true">All</button>
+            <button type="button" data-where="top" aria-pressed="false">Main</button>
+            <button type="button" data-where="reply" aria-pressed="false">Threads</button>
+            <button type="button" data-where="flag" aria-pressed="false" id="seg-flag" hidden>Flagged</button>
+          </div>
+        </div>
+        <div class="date-row" id="date-row" hidden>
+          <label>From<input id="f-from" type="date"></label>
+          <label>To<input id="f-to" type="date"></label>
+          <button type="button" class="link" id="date-clear">Show all dates</button>
+        </div>
+        <div class="select-bar">
+          <label class="check-all"><input type="checkbox" id="check-all"><span id="check-all-label">Select all</span></label>
+          <span class="count" id="selection-count"></span>
+        </div>
+        <div class="msg-scroll" id="rows"></div>
+        <div class="list-foot"><span id="table-note"></span><button type="button" class="btn sm" id="show-more" hidden>Show more</button></div>
+      </section>
+      <aside class="side" aria-label="Summary">
+        <div class="card raised summary">
+          <div><p class="cap">Ready to delete</p><p class="big"><span id="total-count">0</span><span id="total-noun">items</span></p></div>
+          <ul class="breakdown">
+            <li><span>Main messages</span><b id="main-count">0</b></li>
+            <li><span>Thread replies</span><b id="reply-count">0</b></li>
+            <li><span>Files</span><b id="file-count">0</b></li>
+          </ul>
+          <label class="opt" id="files-choice" hidden><input type="checkbox" id="include-files" checked><span><b id="files-label"></b><span class="small">Only ones not shared anywhere else.</span></span></label>
+          <p class="small" id="files-note" hidden></p>
+          <div class="callout warn" id="secret-warning" hidden></div>
+          <button type="button" class="btn danger block lg" id="to-delete"><svg class="ic" aria-hidden="true" style="width:17px;height:17px"><use href="#i-trash"/></svg><span id="to-delete-label">Delete</span></button>
+          <p class="small center" id="delete-eta"></p>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="overlay" id="confirm-modal" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title">
+      <div class="dlg-head">
+        <span class="danger-tile"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></span>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <h2 id="delete-title"></h2>
+          <p class="muted" id="delete-from" style="font-size:14.5px"></p>
+        </div>
+      </div>
+      <ul class="facts" id="delete-facts"></ul>
+      <div class="confirm-box">
+        <label for="confirm">Type <span class="mono">DELETE</span> to confirm</label>
+        <input id="confirm" autocomplete="off" spellcheck="false" placeholder="DELETE">
+      </div>
+      <div class="dlg-actions">
+        <button type="button" class="btn" id="keep">Keep them</button>
+        <button type="button" class="btn danger" id="delete" disabled><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg><span id="delete-btn-label">Delete</span></button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- Step 4: deleting -->
+<main class="view" id="view-deleting" hidden>
+  <div class="wrap narrow stack">
+    <div class="page-head">
+      <p class="eyebrow">Step 4 of 4 · Deleting</p>
+      <h1 id="t-deleting" tabindex="-1">Deleting your messages</h1>
+    </div>
+    <section class="card raised run" aria-label="Progress">
+      <div class="run-top"><span class="pct" id="run-pct">0%</span><span class="muted" id="run-eta" style="font-size:14.5px">Starting…</span></div>
+      <div class="bar" role="progressbar" aria-label="Deleting" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress"><span id="progress-fill"></span></div>
+      <div class="run-stats">
+        <div><b id="run-deleted">0</b><span>Deleted</span></div>
+        <div><b id="run-failed">0</b><span>Couldn't delete</span></div>
+        <div><b id="run-left">0</b><span>Left</span></div>
+      </div>
+      <div class="activity">
+        <p class="cap">Activity</p>
+        <div id="activity" aria-live="polite"></div>
+      </div>
+      <p class="status" id="delete-status" aria-live="polite"></p>
+    </section>
+    <div class="row">
+      <p class="muted grow" style="flex:1 1 280px;font-size:13.5px">Keep this tab open. If you stop, nothing already deleted comes back, and you can carry on from the list later.</p>
+      <button type="button" class="btn" id="stop"><svg class="ic" aria-hidden="true" style="width:14px;height:14px"><use href="#i-stop"/></svg>Stop</button>
+    </div>
+  </div>
+</main>
+
+<!-- Done -->
+<main class="view" id="view-done" hidden>
+  <div class="wrap mid stack" style="gap:28px">
+    <div class="done-head">
+      <span class="done-icon" id="done-icon"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>
+      <div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+        <h1 id="done-title" tabindex="-1">All done</h1>
+        <p class="lead" id="done-sub"></p>
+      </div>
+    </div>
+    <div class="callout warn" id="done-callout" hidden></div>
+    <div class="callout warn" id="done-secrets" hidden></div>
+    <section class="finish" aria-labelledby="finish-title">
+      <h2 class="cap" id="finish-title">Finish up · 3 quick steps</h2>
+      <div class="finish-grid">
+        <article class="card step-card">
+          <span class="step-num">01</span>
+          <h3>Check it worked</h3>
+          <p class="muted">Scan the conversation again to see if anything of yours is left.</p>
+          <button type="button" class="btn" id="rescan"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Scan again</button>
+          <p class="status" id="rescan-status" aria-live="polite"></p>
+          <button type="button" class="link" id="review-left" hidden>Review what's left</button>
+        </article>
+        <article class="card step-card" id="revoke-card">
+          <span class="step-num">02</span>
+          <h3>Switch off your token</h3>
+          <p class="muted">So it can never be used again, even if it was copied somewhere.</p>
+          <button type="button" class="btn primary" id="revoke"><svg class="ic" aria-hidden="true"><use href="#i-power"/></svg>Switch off my token</button>
+          <span class="done-pill" id="revoked-pill" role="status" hidden><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Token switched off</span>
+          <p class="status" id="done-status" aria-live="polite"></p>
+        </article>
+        <article class="card step-card">
+          <span class="step-num">03</span>
+          <h3>Delete the Slack app</h3>
+          <p class="muted">In Slack, open the app, then <b>Basic Information</b> and <b>Delete App</b>.</p>
+          <a class="btn" href="https://api.slack.com/apps" target="_blank" rel="noopener noreferrer">Your Slack apps <svg class="ic" aria-hidden="true"><use href="#i-external"/></svg></a>
+        </article>
+      </div>
+    </section>
+    <div class="done-foot">
+      <button type="button" class="link-strong" id="again-pick"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg>Clean up another conversation</button>
+      <span class="grow"></span>
+      <button type="button" class="btn" id="again-review">Back to the list</button>
+    </div>
+  </div>
+</main>
+
+<footer class="page-foot">
+  <span>Not made by or affiliated with Slack. Open source: all the code is in one file.</span>
+  <button type="button" class="link" id="open-about-2" style="font-size:13px">Limits and safety</button>
+</footer>
+
+<div class="sheet-wrap" id="about" role="dialog" aria-modal="true" aria-labelledby="about-title" hidden>
+  <div class="sheet">
+    <div class="sheet-head"><h2 id="about-title">How it works</h2><button type="button" class="btn ghost icon" id="close-about" aria-label="Close" style="width:40px;height:40px"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="sheet-body">
+      <p>DM Cleanup finds every message you sent in one Slack direct message, including thread replies and files you shared there, and deletes the ones you choose.</p>
+      <h3>Why it's safe</h3>
+      <ul>
+        <li>All the code is in this one page. There are no outside scripts, fonts, analytics or trackers.</li>
+        <li>The page can only connect to <code>slack.com</code>. Its security policy blocks everything else.</li>
+        <li>Your token lives in this tab's memory and is gone when you close it. Nothing is saved.</li>
+        <li>Nothing is deleted until you type DELETE, and only the messages you leave ticked.</li>
+      </ul>
+      <h3>Good to know</h3>
+      <ul>
+        <li>Only your own messages can be deleted. The other person's stay unless they delete them.</li>
+        <li>Deleted messages disappear for both of you and can't be brought back.</li>
+        <li>Your workspace may keep copies for legal or compliance reasons. This tool can't change that.</li>
+        <li>On Slack's free plan you can only see, and so only delete, roughly the last 90 days.</li>
+        <li>Slack allows about 50 deletions a minute, so 3,000 messages take about an hour.</li>
+        <li>Deleting a message that contained a password or key doesn't make it safe. Change that password or key.</li>
+        <li>Files are deleted only if you uploaded them and they aren't shared anywhere else.</li>
+      </ul>
+      <h3>Permissions the app needs</h3>
+      <ul class="scopes" id="about-scopes" style="padding:0"></ul>
+      <p class="small">Not made by or affiliated with Slack.</p>
+    </div>
+  </div>
+</div>
+
+<script id="core">
+'use strict';
+// Everything that talks to Slack. No page elements here, so it can be tested on its own.
+(function (root) {
+  const PAUSE_MS = 1200;   // chat.delete allows about 50 calls a minute
+
+  // The User Token Scopes the app needs, and why. The page lists these and checks them after Connect.
+  const SCOPE_INFO = [
+    ['im:read', 'List your direct messages so you can pick one'],
+    ['users:read', 'Show people’s names instead of IDs'],
+    ['im:history', 'Read the conversation to find your messages'],
+    ['chat:write', 'Delete your messages (Slack bundles delete with send; this page never sends anything)'],
+    ['files:read', 'Find files you uploaded to the conversation'],
+    ['files:write', 'Delete those files']
+  ];
+  const SCOPES = SCOPE_INFO.map(([scope]) => scope);
+  const MANIFEST = {
+    display_information: {
+      name: 'DM Cleanup',
+      description: 'Deletes your own messages from a direct message. Runs in your browser.'
+    },
+    oauth_config: { scopes: { user: SCOPES } },
+    settings: { org_deploy_enabled: false, socket_mode_enabled: false, token_rotation_enabled: false }
+  };
+
+  // Rough checks only: they flag messages worth a second look, they don't prove anything.
+  const SECRET_PATTERNS = [
+    [/xox[abposre]-[0-9A-Za-z-]{10,}/, 'Slack token'],
+    [/\bA(KIA|SIA)[0-9A-Z]{16}\b/, 'AWS key'],
+    [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'private key'],
+    [/\bsk-ant-[0-9A-Za-z_-]{10,}/, 'Anthropic key'],
+    [/\bsk-[0-9A-Za-z_-]{20,}/, 'API key'],
+    [/\bgh[pousr]_[0-9A-Za-z]{20,}/, 'GitHub token'],
+    [/\bAIza[0-9A-Za-z_-]{35}\b/, 'Google key'],
+    [/\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]+:[^\s@\/]+@/i, 'password in a link'],
+    [/(pass(word|wd)?|pwd|secret|api[_-]?key|access[_-]?key|token)["']?\s*[:=]\s*["']?\S{6,}/i, 'password or key']
+  ];
+
+  // Errors after which carrying on would be pointless.
+  const FATAL = new Set([
+    'invalid_auth', 'not_authed', 'token_revoked', 'token_expired', 'account_inactive', 'missing_scope',
+    'no_permission', 'not_allowed_token_type', 'team_access_not_granted', 'compliance_exports_prevent_deletion',
+    'channel_not_found'
+  ]);
+
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+  const NO_NETWORK = 'Couldn’t reach Slack. Check your internet connection. If you opened this page inside another app’s preview, open it in a normal browser instead (Chrome, Edge, Firefox or Safari).';
+
+  function explain(data) {
+    switch (data.error) {
+      case 'invalid_auth':
+      case 'not_authed':
+        return 'Slack didn’t accept that token. Copy the User OAuth Token again (it starts with xoxp-).';
+      case 'token_revoked':
+      case 'token_expired':
+        return 'That token has been switched off. Reinstall the app to get a new one.';
+      case 'missing_scope': {
+        const needed = String(data.needed || '').split(',').filter(Boolean);
+        const what = needed.length > 1 ? `one of these permissions: ${needed.join(', ')}` : `the “${needed[0] || 'required'}” permission`;
+        return `The app is missing ${what}. Add it under OAuth & Permissions → User Token Scopes, reinstall the app, and copy the token again.`;
+      }
+      case 'not_allowed_token_type':
+        return 'That’s the wrong kind of token. Use the User OAuth Token, which starts with xoxp-.';
+      case 'cant_delete_message':
+        return 'Slack won’t let you delete these messages. Your workspace may only allow admins to delete messages.';
+      case 'compliance_exports_prevent_deletion':
+        return 'Your workspace’s retention settings don’t allow deleting messages.';
+      case 'channel_not_found':
+        return 'Couldn’t find that conversation. Check the ID, and that it’s a direct message you’re in.';
+      case 'team_access_not_granted':
+        return 'The app isn’t installed in this workspace yet. Install it, then copy the token again.';
+      default:
+        return `Slack said “${data.error}”.`;
+    }
+  }
+
+  class SlackError extends Error {
+    constructor(method, data) {
+      super(explain(data));
+      this.method = method;
+      this.code = data.error;
+    }
+  }
+
+  // One Slack client per token. Sends form-encoded POSTs with the token in the body, which Slack
+  // accepts from any web page; waits and retries when Slack asks it to slow down.
+  function makeClient(token, opts = {}) {
+    const fetchImpl = opts.fetch || ((...a) => root.fetch(...a));
+    const wait = opts.wait || sleep;
+    const onWait = opts.onWait || (() => {});
+    const onRetry = opts.onRetry || (() => {});
+    return async function api(method, params = {}) {
+      const body = new URLSearchParams({ token, ...params });
+      let networkFailures = 0;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        let res;
+        try {
+          res = await fetchImpl('https://slack.com/api/' + method, { method: 'POST', body });
+        } catch (e) {
+          // The browser couldn't reach Slack at all: offline, blocked, or opened inside a preview
+          // that has no internet. Say so quickly instead of retrying for minutes.
+          if (++networkFailures >= 3) throw new Error(NO_NETWORK);
+          onRetry();
+          await wait(2000 * networkFailures);
+          continue;
+        }
+        if (res.status === 429) {
+          const secs = Number(res.headers.get('retry-after')) || 30;
+          onWait(secs);
+          await wait(secs * 1000);
+          continue;
+        }
+        if (res.status >= 500) {
+          await wait(3000 * (attempt + 1));
+          continue;
+        }
+        const data = await res.json();
+        if (!data.ok && data.error === 'ratelimited') {
+          onWait(30);
+          await wait(30000);
+          continue;
+        }
+        return data;
+      }
+      throw new Error(`Couldn’t reach Slack (${method}) after several tries. Check your connection and try again.`);
+    };
+  }
+
+  async function call(api, method, params) {
+    const data = await api(method, params);
+    if (!data.ok) throw new SlackError(method, data);
+    return data;
+  }
+
+  async function whoAmI(api) {
+    const d = await call(api, 'auth.test');
+    return { id: d.user_id, name: d.user, team: d.team, teamId: d.team_id };
+  }
+
+  // Your direct messages, with the other person's name.
+  async function listDirectMessages(api, { wait = sleep } = {}) {
+    const ims = [];
+    let cursor = '';
+    do {
+      const d = await api('conversations.list', { types: 'im', limit: 200, exclude_archived: false, ...(cursor && { cursor }) });
+      // Slack names every *:read scope here; for direct messages only im:read matters.
+      if (!d.ok && d.error === 'missing_scope') throw new SlackError('conversations.list', { error: 'missing_scope', needed: 'im:read' });
+      if (!d.ok) throw new SlackError('conversations.list', d);
+      ims.push(...(d.channels || []));
+      cursor = d.response_metadata?.next_cursor || '';
+      if (cursor) await wait(PAUSE_MS);
+    } while (cursor);
+
+    const names = new Map();
+    const ids = [...new Set(ims.map(c => c.user))];
+    for (let i = 0; i < ids.length; i += 4) {
+      await Promise.all(ids.slice(i, i + 4).map(async id => {
+        const d = await api('users.info', { user: id });
+        const u = d.ok ? d.user : null;
+        const label = u ? (u.profile?.real_name || u.real_name || u.name) + (u.deleted ? ' (deactivated)' : '') : id;
+        names.set(id, label);
+      }));
+    }
+    return ims
+      .map(c => ({ id: c.id, userId: c.user, name: names.get(c.user) || c.user }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  function threadOf(m) {
+    return m.thread_ts && m.thread_ts !== m.ts ? m.thread_ts : null;
+  }
+
+  function findSecrets(text) {
+    const kinds = [];
+    for (const [re, kind] of SECRET_PATTERNS) if (re.test(text) && !kinds.includes(kind)) kinds.push(kind);
+    return kinds;
+  }
+
+  // Every message you sent in the conversation: the main history plus every thread, including
+  // threads whose first message was deleted. Newest first.
+  async function scanConversation(api, channel, me, { wait = sleep, onProgress = () => {} } = {}) {
+    const mine = new Map();
+    const threads = [];
+    const take = m => {
+      if (m.user !== me || m.subtype === 'tombstone' || mine.has(m.ts)) return;
+      mine.set(m.ts, {
+        ts: m.ts,
+        threadTs: threadOf(m),
+        text: m.text || '',
+        files: (m.files || []).map(f => f.name || f.title || 'file'),
+        secrets: findSecrets(m.text || '')
+      });
+    };
+
+    let cursor = '', pages = 0;
+    do {
+      const d = await call(api, 'conversations.history', { channel, limit: 200, ...(cursor && { cursor }) });
+      pages++;
+      for (const m of d.messages || []) {
+        take(m);
+        if (m.reply_count) threads.push(m.ts);
+      }
+      onProgress(`Reading the conversation: ${pages} page${pages === 1 ? '' : 's'}, ${mine.size} of your messages so far…`);
+      cursor = d.has_more ? (d.response_metadata?.next_cursor || '') : '';
+      await wait(PAUSE_MS);
+    } while (cursor);
+
+    for (let i = 0; i < threads.length; i++) {
+      let tc = '';
+      do {
+        const d = await call(api, 'conversations.replies', { channel, ts: threads[i], limit: 200, ...(tc && { cursor: tc }) });
+        for (const m of d.messages || []) if (m.ts !== threads[i]) take(m);
+        tc = d.has_more ? (d.response_metadata?.next_cursor || '') : '';
+        await wait(PAUSE_MS);
+      } while (tc);
+      onProgress(`Reading threads: ${i + 1} of ${threads.length}, ${mine.size} of your messages so far…`);
+    }
+
+    return [...mine.values()].sort((a, b) => Number(b.ts) - Number(a.ts));
+  }
+
+  // Files you uploaded to this conversation. Only ones shared nowhere else are safe to delete.
+  async function findFiles(api, channel, me, { wait = sleep } = {}) {
+    const onlyHere = [], elsewhere = [];
+    for (let page = 1; ; page++) {
+      const d = await call(api, 'files.list', { user: me, channel, count: 100, page });
+      for (const f of d.files || []) {
+        const shared = [...(f.channels || []), ...(f.groups || []), ...(f.ims || [])];
+        const item = { id: f.id, name: f.name || f.title || f.id };
+        (shared.every(c => c === channel) ? onlyHere : elsewhere).push(item);
+      }
+      if (page >= (d.paging?.pages || 1)) break;
+      await wait(PAUSE_MS);
+    }
+    return { onlyHere, elsewhere };
+  }
+
+  // Deletes messages, then files, one at a time. `progress` is filled in as it goes, so a stop
+  // or an error part way still leaves an accurate record of what was deleted.
+  async function deleteItems(api, channel, messages, files, progress, { wait = sleep, shouldStop = () => false, onStep = () => {}, onItem = () => {} } = {}) {
+    const total = messages.length + files.length;
+    const fail = (what, d) => {
+      progress.failed.push({ what, error: d.error });
+      if (FATAL.has(d.error)) throw new SlackError('delete', d);
+      if (d.error === 'cant_delete_message' && progress.deletedMessages.length === 0 && progress.failed.length >= 5) {
+        throw new SlackError('chat.delete', d);
+      }
+    };
+
+    for (const m of messages) {
+      if (shouldStop()) { progress.stopped = true; return progress; }
+      onItem({ kind: 'message', item: m, status: 'working' });
+      const d = await api('chat.delete', { channel, ts: m.ts });
+      if (d.ok || d.error === 'message_not_found') {
+        progress.deletedMessages.push(m.ts);
+        onItem({ kind: 'message', item: m, status: 'deleted' });
+      } else {
+        onItem({ kind: 'message', item: m, status: 'failed', error: d.error });
+        fail(m.ts, d);
+      }
+      onStep(progress.deletedMessages.length + progress.deletedFiles.length + progress.failed.length, total);
+      await wait(PAUSE_MS);
+    }
+    for (const f of files) {
+      if (shouldStop()) { progress.stopped = true; return progress; }
+      onItem({ kind: 'file', item: f, status: 'working' });
+      const d = await api('files.delete', { file: f.id });
+      if (d.ok || d.error === 'file_deleted' || d.error === 'file_not_found') {
+        progress.deletedFiles.push(f.id);
+        onItem({ kind: 'file', item: f, status: 'deleted' });
+      } else {
+        onItem({ kind: 'file', item: f, status: 'failed', error: d.error });
+        fail(f.id, d);
+      }
+      onStep(progress.deletedMessages.length + progress.deletedFiles.length + progress.failed.length, total);
+      await wait(PAUSE_MS);
+    }
+    return progress;
+  }
+
+  // Which permissions the token has. Read permissions are tried with harmless one-item reads:
+  // true = has it, false = missing, null = can't be checked without changing anything
+  // (chat:write and files:write show up when deleting).
+  async function checkPermissions(api, me) {
+    const missing = d => !d.ok && d.error === 'missing_scope';
+    const result = { 'chat:write': null, 'files:write': null };
+    const list = await api('conversations.list', { types: 'im', limit: 20 });
+    result['im:read'] = !missing(list);
+    result['users:read'] = !missing(await api('users.info', { user: me }));
+    result['files:read'] = !missing(await api('files.list', { user: me, count: 1 }));
+    const firstIm = list.ok && (list.channels || [])[0];
+    result['im:history'] = firstIm ? !missing(await api('conversations.history', { channel: firstIm.id, limit: 1 })) : null;
+    return result;
+  }
+
+  async function revoke(api) {
+    return call(api, 'auth.revoke');
+  }
+
+  root.DMCleanup = {
+    PAUSE_MS, SCOPE_INFO, SCOPES, MANIFEST, SlackError, makeClient, whoAmI, checkPermissions, listDirectMessages,
+    scanConversation, findFiles, deleteItems, revoke, findSecrets
+  };
+})(globalThis);
+</script>
+<script>
+'use strict';
+// The page: one screen at a time. All Slack calls go through window.DMCleanup above.
+(function () {
+  const C = window.DMCleanup;
+  const $ = id => document.getElementById(id);
+  const PAGE = 200;
+  const VIEWS = ['connect', 'choose', 'review', 'deleting', 'done'];
+
+  const state = {
+    view: 'connect',
+    api: null, me: null, perms: null,
+    dms: null, picked: null,
+    channel: null, channelName: '',
+    messages: [], files: { onlyHere: [], elsewhere: [] }, filesNote: '', secretCount: 0,
+    selected: new Set(), where: 'all', shown: PAGE,
+    running: false, deleting: false, stopRequested: false, lastRun: null
+  };
+  let activeStatus = $('connect-status');   // where "can't reach Slack" notes appear
+
+  // ---------- helpers ----------
+  function setStatus(el, text, kind = '') {
+    el.textContent = text;
+    el.dataset.kind = kind;
+  }
+  const plural = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+  const pad = n => String(n).padStart(2, '0');
+  const asDate = ts => new Date(Number(ts) * 1000);
+  const thisYear = new Date().getFullYear();
+  const fmtDay = ts => asDate(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  const fmtDayHead = ts => {
+    const d = asDate(ts);
+    return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...(d.getFullYear() !== thisYear && { year: 'numeric' }) });
+  };
+  const fmtTime = ts => asDate(ts).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const dayOf = ts => { const d = asDate(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const fromDay = day => { const [y, m, d] = day.split('-').map(Number); return new Date(y, m - 1, d); };
+  // "Oct 7 – Nov 24, 2026", or with both years when they differ.
+  function fmtRange(a, b) {
+    if (a.toDateString() === b.toDateString()) return a.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    const md = { month: 'short', day: 'numeric' };
+    return a.getFullYear() === b.getFullYear()
+      ? `${a.toLocaleDateString(undefined, md)} – ${b.toLocaleDateString(undefined, md)}, ${b.getFullYear()}`
+      : `${a.toLocaleDateString(undefined, { ...md, year: 'numeric' })} – ${b.toLocaleDateString(undefined, { ...md, year: 'numeric' })}`;
+  }
+  const cleanName = name => name.replace(/\s*\((deactivated|you)\)$/, '');
+  const initials = name => cleanName(name).split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
+  const hue = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  const firstName = name => cleanName(name).split(/\s+/)[0] || name;
+
+  function el(tag, props = {}, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else e.setAttribute(k, v === true ? '' : v);
+    }
+    for (const kid of kids) if (kid !== null && kid !== undefined && kid !== false) e.append(kid);
+    return e;
+  }
+  function icon(name) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const s = document.createElementNS(NS, 'svg');
+    s.setAttribute('class', 'ic');
+    s.setAttribute('aria-hidden', 'true');
+    const u = document.createElementNS(NS, 'use');
+    u.setAttribute('href', '#i-' + name);
+    s.append(u);
+    return s;
+  }
+  function avatar(name, cls = '') {
+    const a = el('span', { class: ('avatar ' + cls).trim(), 'aria-hidden': 'true', text: initials(name) });
+    a.style.setProperty('--h', hue(cleanName(name)));
+    return a;
+  }
+  async function copyText(text, statusEl, selectEl) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatus(statusEl, 'Copied', 'ok');
+    } catch (e) {
+      if (selectEl) {
+        const range = document.createRange();
+        range.selectNodeContents(selectEl);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        setStatus(statusEl, 'Selected. Press Ctrl+C (or Cmd+C) to copy.');
+      } else {
+        setStatus(statusEl, 'Copy these: ' + text.replace(/\n/g, ', '));
+      }
+    }
+  }
+
+  // ---------- screens ----------
+  function show(view, focus = true) {
+    state.view = view;
+    VIEWS.forEach(v => { $('view-' + v).hidden = v !== view; });
+    renderProgress();
+    if (focus) {
+      const h = $('view-' + view).querySelector('h1');
+      if (h) h.focus({ preventScroll: true });
+      try { window.scrollTo(0, 0); } catch (e) { /* not available everywhere */ }
+    }
+  }
+  // Header progress: Connect, Choose, Review, Delete. Done ticks all four.
+  function renderProgress() {
+    const at = { connect: 0, choose: 1, review: 2, deleting: 3, done: 4 }[state.view];
+    const steps = [...document.querySelectorAll('#progress-steps .st')];
+    const bars = [...document.querySelectorAll('#progress-steps .link-bar')];
+    steps.forEach((li, i) => {
+      li.classList.toggle('done', i < at);
+      li.classList.toggle('current', i === at);
+      if (i === at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+    });
+    bars.forEach((b, i) => b.classList.toggle('done', i < at));
+  }
+
+  function setBusy(busy) {
+    ['connect', 'scan', 'back-connect', 'switch-token', 'change-convo', 'to-delete', 'rescan', 'revoke', 'again-pick', 'again-review', 'review-left'].forEach(id => { $(id).disabled = busy; });
+    if (!busy) { updatePickButton(); updateSummary(); }
+  }
+
+  // ---------- step 1: connect ----------
+  const manifestText = JSON.stringify(C.MANIFEST, null, 2);
+  $('manifest').textContent = manifestText;
+  $('create-app-link').href = 'https://api.slack.com/apps?new_app=1&manifest_json=' + encodeURIComponent(JSON.stringify(C.MANIFEST));
+  for (const list of [$('scope-rows'), $('about-scopes')]) {
+    list.replaceChildren(...C.SCOPE_INFO.map(([scope, why]) => el('li', {}, el('code', { text: scope }), el('span', { text: why }))));
+  }
+  $('scope-chips').replaceChildren(...C.SCOPES.map(s => el('span', { text: s })));
+  $('toggle-perms').addEventListener('click', () => {
+    const open = $('perm-help').hidden;
+    $('perm-help').hidden = !open;
+    $('toggle-perms').setAttribute('aria-expanded', String(open));
+  });
+  $('copy-manifest').addEventListener('click', () => copyText(manifestText, $('copy-status'), $('manifest')));
+  $('copy-scopes').addEventListener('click', () => copyText(C.SCOPES.join('\n'), $('copy-scopes-status')));
+  $('toggle-token').addEventListener('click', () => {
+    const t = $('token');
+    const reveal = t.type === 'password';
+    t.type = reveal ? 'text' : 'password';
+    $('toggle-token').setAttribute('aria-pressed', String(reveal));
+    $('toggle-token').setAttribute('aria-label', reveal ? 'Hide token' : 'Show token');
+  });
+  $('connect').addEventListener('click', connect);
+  $('token').addEventListener('keydown', e => { if (e.key === 'Enter') connect(); });
+
+  // While deleting, a "slow down" from Slack goes into the activity list; otherwise next to the action.
+  function noteWait(secs) {
+    if (state.deleting) addActivity('paused', `Paused ${secs} s`, 'Slack asked us to slow down, so we waited.');
+    else setStatus(activeStatus, `Slack asked to slow down; waiting ${secs} seconds…`);
+  }
+
+  async function connect() {
+    if (state.running) return;
+    const status = $('connect-status');
+    const token = $('token').value.trim();
+    if (!token) return setStatus(status, 'Paste your User OAuth Token first.', 'error');
+    if (token.startsWith('xoxb-')) return setStatus(status, 'That’s a bot token. Use the User OAuth Token, which starts with xoxp-.', 'error');
+    if (token.startsWith('xapp-')) return setStatus(status, 'That’s an app-level token. Use the User OAuth Token, which starts with xoxp-.', 'error');
+    if (!token.startsWith('xoxp-')) return setStatus(status, 'That doesn’t look like a User OAuth Token. It should start with xoxp-.', 'error');
+
+    state.running = true;
+    setBusy(true);
+    activeStatus = status;
+    setStatus(status, 'Checking the token…');
+    const api = C.makeClient(token, {
+      onWait: noteWait,
+      onRetry: () => setStatus(activeStatus, 'Can’t reach Slack yet; trying again…')
+    });
+    try {
+      const me = await C.whoAmI(api);
+      setStatus(status, 'Checking the app’s permissions…');
+      const perms = await C.checkPermissions(api, me.id);
+      Object.assign(state, {
+        api, me, perms, dms: null, picked: null, channel: null, channelName: '',
+        messages: [], files: { onlyHere: [], elsewhere: [] }, selected: new Set(), lastRun: null
+      });
+      $('token').value = '';
+      $('token').type = 'password';
+      setStatus(status, '');
+      renderAccount();
+      renderPermissions(perms);
+      $('dm-filter').value = '';
+      $('dm-id').value = '';
+      state.running = false;
+      setBusy(false);
+      show('choose');
+      loadDirectMessages();
+    } catch (e) {
+      setStatus(status, e.message, 'error');
+      state.running = false;
+      setBusy(false);
+    }
+  }
+
+  function renderAccount() {
+    $('account').replaceChildren(
+      avatar(state.me.name, 'lg'),
+      el('div', {}, el('b', { text: state.me.name }), el('span', { class: 'small', text: `${state.me.team} workspace` })),
+      el('span', { class: 'pill-ok', text: 'Connected' })
+    );
+  }
+
+  // One line per permission and, if any are missing, what to do.
+  function renderPermissions(perms) {
+    const later = { 'im:history': 'Checked when scanning', 'chat:write': 'Checked when deleting', 'files:write': 'Checked when deleting' };
+    const order = ['im:read', 'users:read', 'files:read', 'im:history', 'chat:write', 'files:write'];
+    $('perm-check').replaceChildren(...order.map(scope => {
+      const has = perms[scope];
+      const label = has === true ? el('span', { class: 'yes', text: 'Granted' })
+        : has === false ? el('span', { class: 'no', text: 'Missing' })
+        : el('span', { class: 'later', text: later[scope] });
+      return el('li', {}, el('code', { text: scope }), label);
+    }));
+    const missing = C.SCOPES.filter(s => perms[s] === false);
+    const warn = $('perm-warning');
+    warn.hidden = !missing.length;
+    if (missing.length) {
+      warn.replaceChildren(icon('alert'), el('div', {},
+        el('b', { text: `Your app is missing ${missing.length === 1 ? 'this permission' : 'these permissions'}: ${missing.join(', ')}.` }),
+        el('span', { text: `In your Slack app, go to OAuth & Permissions → User Token Scopes, add ${missing.length === 1 ? 'it' : 'them'}, click Reinstall, then Allow. Copy the new token and connect again.` }),
+        missing.includes('im:read') ? el('span', { text: 'Meanwhile you can type the conversation ID by hand.' }) : null
+      ));
+    }
+    return missing;
+  }
+
+  // ---------- step 2: choose ----------
+  $('back-connect').addEventListener('click', () => show('connect'));
+  $('switch-token').addEventListener('click', () => show('connect'));
+  $('toggle-id').addEventListener('click', () => setIdRow($('dm-id-row').hidden));
+  function setIdRow(open) {
+    $('dm-id-row').hidden = !open;
+    $('toggle-id').setAttribute('aria-expanded', String(open));
+    $('toggle-id').textContent = open ? 'Pick from the list instead' : 'Use a conversation ID instead';
+    if (!open) $('dm-id').value = '';
+    updatePickButton();
+    if (open) $('dm-id').focus();
+  }
+
+  async function loadDirectMessages() {
+    const status = $('dm-status');
+    if (state.perms && state.perms['im:read'] === false) {
+      state.dms = [];
+      renderDmList();
+      setStatus(status, 'To pick from a list, the app needs the im:read permission. You can enter the conversation ID instead.');
+      setIdRow(true);
+      return;
+    }
+    activeStatus = status;
+    setStatus(status, '');
+    state.dms = null;
+    renderDmList();
+    try {
+      state.dms = await C.listDirectMessages(state.api);
+      renderDmList();
+      if (!state.dms.length) { setStatus(status, 'No direct messages found. You can enter a conversation ID instead.'); setIdRow(true); }
+    } catch (e) {
+      state.dms = [];
+      renderDmList();
+      setStatus(status, `Couldn’t list your direct messages. ${e.message} You can still enter a conversation ID.`, 'error');
+      setIdRow(true);
+    }
+  }
+
+  function renderDmList() {
+    const q = $('dm-filter').value.trim().toLowerCase();
+    $('dm-filter').placeholder = state.dms && state.dms.length ? `Search ${plural(state.dms.length, 'person', 'people')}` : 'Search people';
+    if (state.dms === null) {
+      $('dm-list').replaceChildren(el('div', { class: 'list-empty' }, 'Loading your direct messages…'));
+      return;
+    }
+    const list = state.dms.filter(d => !q || d.name.toLowerCase().includes(q));
+    if (!list.length) {
+      $('dm-list').replaceChildren(el('div', { class: 'list-empty', text: q ? 'No one matches that search.' : 'No direct messages to show.' }));
+      return;
+    }
+    $('dm-list').replaceChildren(...list.map(d => {
+      const you = state.me && d.userId === state.me.id;
+      const gone = /\(deactivated\)$/.test(d.name);
+      const name = cleanName(d.name) + (you ? ' (you)' : '');
+      const b = el('button', { type: 'button', class: 'person', role: 'option', 'aria-selected': String(state.picked === d.id), 'data-id': d.id },
+        avatar(d.name),
+        el('span', { class: 'person-text' },
+          el('span', { class: 'person-name', text: name }),
+          el('span', { class: 'person-note', text: you ? 'Notes to self' : gone ? 'Deactivated account' : 'Direct message' })),
+        el('span', { class: 'ring', 'aria-hidden': 'true' }, icon('check')));
+      b.addEventListener('click', () => { state.picked = d.id; renderDmList(); updatePickButton(); });
+      b.addEventListener('dblclick', () => { state.picked = d.id; startScan(); });
+      return b;
+    }));
+  }
+  $('dm-filter').addEventListener('input', renderDmList);
+  $('dm-id').addEventListener('input', updatePickButton);
+  $('dm-id').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('scan').disabled) startScan(); });
+
+  function pickTarget() {
+    const typed = $('dm-id-row').hidden ? '' : $('dm-id').value.trim();
+    if (typed) return { id: typed, name: (state.dms || []).find(d => d.id === typed)?.name || typed };
+    const d = (state.dms || []).find(x => x.id === state.picked);
+    return d ? { id: d.id, name: d.name } : null;
+  }
+  function updatePickButton() {
+    const t = pickTarget();
+    const btn = $('scan');
+    btn.disabled = state.running || !t;
+    btn.replaceChildren(t ? `Find my messages${t.name !== t.id ? ' with ' + firstName(t.name) : ''}` : 'Pick someone first', t ? icon('arrow') : '');
+  }
+  $('scan').addEventListener('click', startScan);
+
+  async function startScan() {
+    const t = pickTarget();
+    if (!t) return;
+    state.channel = t.id;
+    state.channelName = cleanName(t.name);
+    const ok = await scan({ fresh: true, statusEl: $('scan-status'), busyEl: $('scan-progress'), errorEl: $('dm-status') });
+    if (ok) { state.lastRun = null; show('review'); }
+  }
+
+  // Reads the conversation and refreshes the review list. `fresh` selects everything found;
+  // otherwise only what was already selected stays selected.
+  async function scan({ fresh, statusEl, busyEl, errorEl }) {
+    if (state.running) return false;
+    if (!state.api) { setStatus(errorEl || statusEl, 'Connect with your token first.', 'error'); return false; }
+    state.running = true;
+    setBusy(true);
+    activeStatus = statusEl;
+    if (busyEl) busyEl.hidden = false;
+    if (errorEl) setStatus(errorEl, '');
+    try {
+      setStatus(statusEl, 'Reading the conversation…');
+      const messages = await C.scanConversation(state.api, state.channel, state.me.id, { onProgress: t => setStatus(statusEl, t) });
+      let files = { onlyHere: [], elsewhere: [] }, filesNote = '';
+      try {
+        setStatus(statusEl, 'Looking for files you uploaded…');
+        files = await C.findFiles(state.api, state.channel, state.me.id);
+      } catch (e) {
+        filesNote = `Couldn’t check files: ${e.message}`;
+      }
+      const before = state.selected;
+      Object.assign(state, { messages, files, filesNote, shown: PAGE, secretCount: messages.filter(m => m.secrets.length).length });
+      state.selected = new Set(messages.filter(m => fresh || before.has(m.ts)).map(m => m.ts));
+      setStatus(statusEl, '');
+      renderReview();
+      return true;
+    } catch (e) {
+      setStatus(errorEl || statusEl, e.message, 'error');
+      return false;
+    } finally {
+      state.running = false;
+      if (busyEl) busyEl.hidden = true;
+      setBusy(false);
+    }
+  }
+
+  // ---------- step 3: review ----------
+  $('change-convo').addEventListener('click', () => show('choose'));
+
+  function renderReview() {
+    const ms = state.messages;
+    const replies = ms.filter(m => m.threadTs);
+    const threads = new Set(replies.map(m => m.threadTs)).size;
+    $('t-review').textContent = `Your messages with ${state.channelName}`;
+    const av = avatar(state.channelName, 'xl');
+    $('review-avatar').replaceWith(av);
+    av.id = 'review-avatar';
+
+    const range = ms.length ? fmtRange(asDate(ms[ms.length - 1].ts), asDate(ms[0].ts)) : 'None';
+    $('stats').replaceChildren(
+      ...[[ms.length, 'Your messages'], [replies.length, `Thread replies, in ${plural(threads, 'thread')}`], [state.files.onlyHere.length, 'Files only shared here']]
+        .map(([n, label]) => el('div', {}, el('dt', { text: label }), el('dd', { text: n.toLocaleString() }))),
+      el('div', {}, el('dt', { text: 'Date range' }), el('dd', { class: 'text', text: range }))
+    );
+
+    const flagBtn = $('seg-flag');
+    flagBtn.hidden = !state.secretCount;
+    flagBtn.textContent = `Flagged · ${state.secretCount.toLocaleString()}`;
+    const sw = $('secret-warning');
+    sw.hidden = !state.secretCount;
+    if (state.secretCount) {
+      const showThem = el('button', { type: 'button', class: 'link', text: 'Show them' });
+      showThem.addEventListener('click', () => { setWhere('flag'); state.shown = PAGE; renderRows(); });
+      sw.replaceChildren(icon('alert'), el('div', {},
+        el('b', { text: `${plural(state.secretCount, 'message')} may contain a password or key` }),
+        el('span', { text: 'Deleting them doesn’t make those safe. Change them too.' }),
+        showThem));
+    }
+
+    $('f-text').value = '';
+    $('f-from').value = ms.length ? dayOf(ms[ms.length - 1].ts) : '';
+    $('f-to').value = ms.length ? dayOf(ms[0].ts) : '';
+    $('f-from').min = $('f-to').min = $('f-from').value;
+    $('f-from').max = $('f-to').max = $('f-to').value;
+    $('date-row').hidden = true;
+    $('date-btn').setAttribute('aria-expanded', 'false');
+    setWhere('all');
+    updateDateLabel();
+
+    const n = state.files.onlyHere.length;
+    $('files-choice').hidden = !n;
+    $('files-label').textContent = `Also delete ${plural(n, 'file')} you uploaded`;
+    const notes = [];
+    const e = state.files.elsewhere.length;
+    if (e) notes.push(`${plural(e, 'file')} you uploaded here ${e === 1 ? 'is' : 'are'} also shared somewhere else, so ${e === 1 ? 'it stays' : 'they stay'}.`);
+    if (state.filesNote) notes.push(state.filesNote);
+    $('files-note').hidden = !notes.length;
+    $('files-note').textContent = notes.join(' ');
+
+    renderRows();
+  }
+
+  function setWhere(where) {
+    state.where = where;
+    document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.where === where)));
+  }
+  document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => { setWhere(b.dataset.where); state.shown = PAGE; renderRows(); }));
+  $('f-text').addEventListener('input', () => { state.shown = PAGE; renderRows(); });
+  ['f-from', 'f-to'].forEach(id => $(id).addEventListener('input', () => { state.shown = PAGE; updateDateLabel(); renderRows(); }));
+  $('date-btn').addEventListener('click', () => {
+    const open = $('date-row').hidden;
+    $('date-row').hidden = !open;
+    $('date-btn').setAttribute('aria-expanded', String(open));
+    if (open) $('f-from').focus();
+  });
+  $('date-clear').addEventListener('click', () => {
+    $('f-from').value = $('f-from').min;
+    $('f-to').value = $('f-to').max;
+    updateDateLabel();
+    renderRows();
+  });
+  function updateDateLabel() {
+    const from = $('f-from').value, to = $('f-to').value;
+    const all = !state.messages.length || (from === $('f-from').min && to === $('f-to').max) || (!from && !to);
+    $('date-label').textContent = all ? 'All dates' : fmtRange(fromDay(from || $('f-from').min), fromDay(to || $('f-to').max)).replace(/, \d{4}$/, '');
+  }
+  $('show-more').addEventListener('click', () => { state.shown += PAGE; renderRows(); });
+
+  function matching() {
+    const q = $('f-text').value.trim().toLowerCase();
+    const from = $('f-from').value, to = $('f-to').value, where = state.where;
+    return state.messages.filter(m => {
+      if (where === 'top' && m.threadTs) return false;
+      if (where === 'reply' && !m.threadTs) return false;
+      if (where === 'flag' && !m.secrets.length) return false;
+      const day = dayOf(m.ts);
+      if (from && day < from) return false;
+      if (to && day > to) return false;
+      if (q && !(m.text.toLowerCase().includes(q) || m.files.some(f => f.toLowerCase().includes(q)))) return false;
+      return true;
+    });
+  }
+
+  function messageRow(m) {
+    const cb = el('input', { type: 'checkbox', 'aria-label': `Delete the message from ${fmtDay(m.ts)}, ${fmtTime(m.ts)}` });
+    cb.checked = state.selected.has(m.ts);
+    const chips = el('span', { class: 'chips' },
+      m.threadTs ? el('span', { class: 'chip' }, icon('thread'), 'Thread reply') : null,
+      ...m.files.map(f => el('span', { class: 'chip' }, icon('file'), f)),
+      ...m.secrets.map(s => el('span', { class: 'chip warn' }, icon('alert'), 'May contain ' + (/^[aeiou]/i.test(s) ? 'an ' : 'a ') + s)));
+    const text = m.text || (m.files.length ? '' : 'No text');
+    const row = el('label', { class: 'msg-row' + (m.secrets.length ? ' flagged' : '') + (cb.checked ? '' : ' off') },
+      cb,
+      el('span', { class: 'msg-time', text: fmtTime(m.ts) }),
+      el('span', { class: 'msg-body' },
+        text ? el('span', { class: 'msg-text' + (m.text ? '' : ' empty'), title: m.text.length > 300 ? m.text.slice(0, 1200) : null, text }) : null,
+        chips.childNodes.length ? chips : null));
+    cb.addEventListener('change', () => {
+      if (cb.checked) state.selected.add(m.ts); else state.selected.delete(m.ts);
+      row.classList.toggle('off', !cb.checked);
+      updateSelection();
+    });
+    return row;
+  }
+
+  function renderRows() {
+    const list = matching();
+    const shown = list.slice(0, state.shown);
+    if (!list.length) {
+      $('rows').replaceChildren(el('p', { class: 'list-empty', text: state.messages.length ? 'No messages match these filters.' : 'Nothing of yours is in this conversation.' }));
+    } else {
+      const out = [];
+      let day = '';
+      for (const m of shown) {
+        const d = dayOf(m.ts);
+        if (d !== day) { day = d; out.push(el('p', { class: 'day', text: fmtDayHead(m.ts) })); }
+        out.push(messageRow(m));
+      }
+      $('rows').replaceChildren(...out);
+    }
+    $('table-note').textContent = list.length > shown.length
+      ? `Showing ${shown.length.toLocaleString()} of ${list.length.toLocaleString()} that match. “Select all” covers all ${list.length.toLocaleString()}.`
+      : `${plural(list.length, 'message')} ${list.length === 1 ? 'matches' : 'match'}.`;
+    $('show-more').hidden = list.length <= shown.length;
+    updateSelection(list);
+  }
+
+  $('check-all').addEventListener('change', () => {
+    const list = matching();
+    const all = list.length && list.every(m => state.selected.has(m.ts));
+    list.forEach(m => (all ? state.selected.delete(m.ts) : state.selected.add(m.ts)));
+    renderRows();
+  });
+  $('include-files').addEventListener('change', () => updateSummary());
+
+  function updateSelection(list = matching()) {
+    const picked = list.filter(m => state.selected.has(m.ts)).length;
+    const box = $('check-all');
+    box.checked = list.length > 0 && picked === list.length;
+    box.indeterminate = picked > 0 && picked < list.length;
+    box.disabled = !list.length;
+    $('check-all-label').textContent = list.length === state.messages.length ? 'Select all' : `Select all ${list.length.toLocaleString()} shown`;
+    $('selection-count').textContent = `${state.selected.size.toLocaleString()} of ${state.messages.length.toLocaleString()} selected`;
+    updateSummary();
+  }
+
+  function chosen() {
+    const messages = state.messages.filter(m => state.selected.has(m.ts));
+    const files = $('include-files').checked ? state.files.onlyHere : [];
+    return { messages, files };
+  }
+  const minutesFor = total => Math.max(1, Math.ceil(total * (C.PAUSE_MS + 300) / 60000));
+
+  function updateSummary() {
+    const { messages, files } = chosen();
+    const total = messages.length + files.length;
+    $('total-count').textContent = total.toLocaleString();
+    $('total-noun').textContent = total === 1 ? 'item' : 'items';
+    $('main-count').textContent = messages.filter(m => !m.threadTs).length.toLocaleString();
+    $('reply-count').textContent = messages.filter(m => m.threadTs).length.toLocaleString();
+    $('file-count').textContent = files.length.toLocaleString();
+    const btn = $('to-delete');
+    btn.disabled = state.running || !total;
+    $('to-delete-label').textContent = total ? `Delete ${plural(total, 'item')}` : 'Tick something to delete';
+    $('delete-eta').textContent = total ? `About ${plural(minutesFor(total), 'minute')} · you confirm on the next screen` : '';
+  }
+
+  // ---------- step 4: confirm and delete ----------
+  let lastFocus = null;
+  $('to-delete').addEventListener('click', openConfirm);
+  function openConfirm() {
+    const { messages, files } = chosen();
+    const total = messages.length + files.length;
+    if (!total || state.running) return;
+    const parts = [plural(messages.length, 'message')];
+    if (files.length) parts.push(plural(files.length, 'file'));
+    $('delete-title').textContent = `Delete ${parts.join(' and ')}?`;
+    $('delete-from').textContent = `From your conversation with ${state.channelName}.`;
+    const other = firstName(state.channelName);
+    $('delete-facts').replaceChildren(
+      el('li', {}, icon('info'), el('span', {}, 'They disappear for ', el('b', { text: 'both of you' }), ' and ', el('b', { text: 'can’t be brought back' }), '.')),
+      el('li', {}, icon('clock'), el('span', { text: `Takes about ${plural(minutesFor(total), 'minute')}. Keep this tab open; you can stop at any time.` })),
+      el('li', {}, icon('shield'), el('span', { text: `${other === state.channelName ? 'Their' : other + '’s'} messages stay. Only yours are deleted.` }))
+    );
+    $('delete-btn-label').textContent = `Delete ${plural(total, 'item')}`;
+    $('confirm').value = '';
+    updateConfirm();
+    lastFocus = document.activeElement;
+    $('confirm-modal').hidden = false;
+    $('confirm').focus();
+  }
+  function closeConfirm() {
+    $('confirm-modal').hidden = true;
+    if (lastFocus) lastFocus.focus();
+  }
+  function updateConfirm() {
+    const ready = $('confirm').value.trim() === 'DELETE';
+    $('delete').disabled = !ready;
+    $('confirm').classList.toggle('ready', ready);
+  }
+  $('confirm').addEventListener('input', updateConfirm);
+  $('confirm').addEventListener('keydown', e => { if (e.key === 'Enter' && !$('delete').disabled) $('delete').click(); });
+  $('keep').addEventListener('click', closeConfirm);
+  $('confirm-modal').addEventListener('click', e => { if (e.target === $('confirm-modal')) closeConfirm(); });
+
+  const warnOnLeave = e => { e.preventDefault(); e.returnValue = ''; };
+
+  $('delete').addEventListener('click', async () => {
+    if ($('confirm').value.trim() !== 'DELETE' || state.running) return;
+    if (!state.api) return;
+    const { messages, files } = chosen();
+    const total = messages.length + files.length;
+    const progress = { deletedMessages: [], deletedFiles: [], failed: [], stopped: false };
+
+    $('confirm-modal').hidden = true;
+    $('confirm').value = '';
+    state.running = true;
+    state.deleting = true;
+    state.stopRequested = false;
+    setBusy(true);
+    activeStatus = $('delete-status');
+    setStatus($('delete-status'), '');
+    $('t-deleting').textContent = `Deleting your messages with ${state.channelName}`;
+    $('activity').replaceChildren();
+    $('stop').disabled = false;
+    show('deleting');
+    const started = Date.now();
+    updateRun(0, total, progress, started);
+    window.addEventListener('beforeunload', warnOnLeave);
+
+    let error = null;
+    try {
+      await C.deleteItems(state.api, state.channel, messages, files, progress, {
+        shouldStop: () => state.stopRequested,
+        onStep: done => updateRun(done, total, progress, started),
+        onItem: ({ kind, item, status, error: err }) => {
+          const what = kind === 'file' ? `File: ${item.name}` : (item.text || (item.files.length ? 'File: ' + item.files[0] : 'Message with no text'));
+          if (status === 'working') addActivity('working', 'Deleting', what);
+          else if (status === 'deleted') resolveActivity('deleted', 'Deleted', what);
+          else resolveActivity('failed', 'Couldn’t delete', `${what} (${err})`);
+        }
+      });
+    } catch (e) {
+      error = e;
+    }
+    window.removeEventListener('beforeunload', warnOnLeave);
+    finishRun(progress, error);
+  });
+
+  // The activity list: newest first, the last few items only.
+  function addActivity(kind, label, text) {
+    const row = el('div', { class: 'act ' + kind },
+      kind === 'working' ? el('span', { class: 'spinner', 'aria-hidden': 'true', style: 'width:16px;height:16px' }) : icon(kind === 'paused' ? 'clock' : kind === 'failed' ? 'x' : 'check'),
+      el('b', { text: label }),
+      el('span', { class: 't', text }));
+    $('activity').prepend(row);
+    while ($('activity').children.length > 6) $('activity').lastChild.remove();
+  }
+  function resolveActivity(kind, label, text) {
+    const working = $('activity').querySelector('.act.working');
+    if (working) working.remove();
+    addActivity(kind, label, text);
+  }
+
+  function updateRun(done, total, progress, started) {
+    const pct = total ? Math.floor(done / total * 100) : 100;
+    $('run-pct').textContent = pct + '%';
+    $('progress-fill').style.width = pct + '%';
+    $('progress').setAttribute('aria-valuenow', String(pct));
+    $('run-deleted').textContent = (progress.deletedMessages.length + progress.deletedFiles.length).toLocaleString();
+    $('run-failed').textContent = progress.failed.length.toLocaleString();
+    $('run-left').textContent = (total - done).toLocaleString();
+    if (!done) { $('run-eta').textContent = 'Starting…'; return; }
+    const secsLeft = Math.ceil((total - done) * ((Date.now() - started) / done) / 1000);
+    $('run-eta').textContent = total <= done ? 'Finishing…'
+      : secsLeft < 60 ? `About ${plural(Math.max(5, Math.round(secsLeft / 5) * 5), 'second')} left`
+      : `About ${plural(Math.ceil(secsLeft / 60), 'minute')} left`;
+  }
+
+  $('stop').addEventListener('click', () => {
+    state.stopRequested = true;
+    $('stop').disabled = true;
+    setStatus($('delete-status'), 'Stopping after the current item…');
+  });
+
+  function finishRun(progress, error) {
+    state.running = false;
+    state.deleting = false;
+    const gone = new Set(progress.deletedMessages);
+    const flaggedDeleted = state.messages.filter(m => gone.has(m.ts) && m.secrets.length).length;
+    state.messages = state.messages.filter(m => !gone.has(m.ts));
+    progress.deletedMessages.forEach(ts => state.selected.delete(ts));
+    const goneFiles = new Set(progress.deletedFiles);
+    state.files.onlyHere = state.files.onlyHere.filter(f => !goneFiles.has(f.id));
+    state.secretCount = state.messages.filter(m => m.secrets.length).length;
+    state.lastRun = { progress, error, flaggedDeleted };
+    setBusy(false);
+    renderReview();
+    renderDone();
+    show('done');
+  }
+
+  // ---------- done ----------
+  function renderDone() {
+    const r = state.lastRun;
+    if (!r) return;
+    const p = r.progress;
+    const parts = [plural(p.deletedMessages.length, 'message')];
+    if (p.deletedFiles.length) parts.push(plural(p.deletedFiles.length, 'file'));
+    let title = 'All done', kind = '', iconName = 'check';
+    if (r.error) { title = 'Stopped early'; kind = 'error'; iconName = 'alert'; }
+    else if (p.stopped) { title = 'Paused'; kind = 'warn'; iconName = 'clock'; }
+    else if (p.failed.length) { title = 'Done, with a few problems'; kind = 'warn'; iconName = 'alert'; }
+    $('done-title').textContent = title;
+    $('done-icon').className = 'done-icon' + (kind ? ' ' + kind : '');
+    $('done-icon').replaceChildren(icon(iconName));
+    $('done-sub').textContent = `Deleted ${parts.join(' and ')} from your conversation with ${state.channelName}.`;
+
+    const lines = [];
+    if (r.error) lines.push(r.error.message);
+    if (p.failed.length) {
+      const byError = {};
+      p.failed.forEach(f => { byError[f.error] = (byError[f.error] || 0) + 1; });
+      lines.push(`${plural(p.failed.length, 'item')} couldn’t be deleted (${Object.entries(byError).map(([k, v]) => `${k}: ${v}`).join(', ')}).`);
+    }
+    const left = state.messages.filter(m => state.selected.has(m.ts)).length;
+    if ((p.stopped || r.error) && left) lines.push(`${plural(left, 'selected message')} ${left === 1 ? 'is' : 'are'} still there. Use “Back to the list” to carry on.`);
+    const callout = $('done-callout');
+    callout.hidden = !lines.length;
+    callout.className = 'callout ' + (r.error ? 'danger' : 'warn');
+    if (lines.length) callout.replaceChildren(icon('alert'), el('div', {}, ...lines.map(t => el('span', { text: t }))));
+
+    const flaggedDeleted = r.flaggedDeleted || 0;
+    $('done-secrets').hidden = !flaggedDeleted;
+    if (flaggedDeleted) {
+      $('done-secrets').replaceChildren(icon('alert'), el('div', {},
+        el('span', {}, el('b', { text: 'Change any passwords or keys you shared.', style: 'display:inline' }),
+          ` ${plural(flaggedDeleted, 'deleted message')} looked like ${flaggedDeleted === 1 ? 'it' : 'they'} held one. Deleting a message doesn’t undo that anyone saw it.`)));
+    }
+    $('again-review').textContent = left ? 'Carry on deleting' : 'Back to the list';
+    setStatus($('rescan-status'), '');
+    $('review-left').hidden = true;
+  }
+
+  $('again-review').addEventListener('click', () => show('review'));
+  $('review-left').addEventListener('click', () => show('review'));
+  $('again-pick').addEventListener('click', () => {
+    if (!state.api) return show('connect');
+    state.picked = null;
+    renderDmList();
+    updatePickButton();
+    show('choose');
+  });
+
+  $('rescan').addEventListener('click', async () => {
+    const ok = await scan({ fresh: false, statusEl: $('rescan-status') });
+    if (!ok) return;
+    const n = state.messages.length, f = state.files.onlyHere.length;
+    if (!n && !f) {
+      setStatus($('rescan-status'), `Nothing of yours is left in your conversation with ${state.channelName}.`, 'ok');
+      $('review-left').hidden = true;
+    } else {
+      setStatus($('rescan-status'), `Found ${plural(n, 'message')}${f ? ` and ${plural(f, 'file')}` : ''} of yours still there.`);
+      $('review-left').hidden = false;
+    }
+  });
+
+  $('revoke').addEventListener('click', async () => {
+    if (!state.api) return;
+    activeStatus = $('done-status');
+    try {
+      await C.revoke(state.api);
+      state.api = null;
+      $('revoke').hidden = true;
+      $('revoked-pill').hidden = false;
+      $('revoke-card').classList.add('ok');
+      setStatus($('done-status'), '');
+    } catch (e) {
+      setStatus($('done-status'), e.message, 'error');
+    }
+  });
+
+  // ---------- help sheet ----------
+  let aboutFocus = null;
+  function openAbout() { aboutFocus = document.activeElement; $('about').hidden = false; $('close-about').focus(); }
+  function closeAbout() { $('about').hidden = true; if (aboutFocus) aboutFocus.focus(); }
+  $('open-about').addEventListener('click', openAbout);
+  $('open-about-2').addEventListener('click', openAbout);
+  $('close-about').addEventListener('click', closeAbout);
+  $('about').addEventListener('click', e => { if (e.target === $('about')) closeAbout(); });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (!$('about').hidden) closeAbout();
+    else if (!$('confirm-modal').hidden) closeConfirm();
+  });
+
+  show('connect', false);
+  updatePickButton();
+  updateSummary();
+})();
+</script>
+</body>
+</html>

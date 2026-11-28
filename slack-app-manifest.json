@@ -1,0 +1,23 @@
+{
+  "display_information": {
+    "name": "DM Cleanup",
+    "description": "Deletes your own messages from a direct message. Runs in your browser."
+  },
+  "oauth_config": {
+    "scopes": {
+      "user": [
+        "im:read",
+        "users:read",
+        "im:history",
+        "chat:write",
+        "files:read",
+        "files:write"
+      ]
+    }
+  },
+  "settings": {
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}
